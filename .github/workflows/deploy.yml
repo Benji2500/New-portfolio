@@ -1,0 +1,111 @@
+name: Validate and deploy portfolio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Check portfolio files and links
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate local assets and in-page links
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import sys
+
+          root = Path(".")
+          page = root / "index.html"
+          required = [page, root / "styles.css", root / "script.js"]
+          missing = [str(path) for path in required if not path.is_file()]
+          if missing:
+              print("Missing required files:", ", ".join(missing))
+              sys.exit(1)
+
+          class PortfolioParser(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = set()
+                  self.links = []
+                  self.duplicates = set()
+
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  element_id = attrs.get("id")
+                  if element_id:
+                      if element_id in self.ids:
+                          self.duplicates.add(element_id)
+                      self.ids.add(element_id)
+                  for attribute in ("href", "src"):
+                      value = attrs.get(attribute)
+                      if value:
+                          self.links.append((tag, attribute, value))
+
+          parser = PortfolioParser()
+          parser.feed(page.read_text(encoding="utf-8"))
+          errors = []
+          if parser.duplicates:
+              errors.append("Duplicate IDs: " + ", ".join(sorted(parser.duplicates)))
+
+          for tag, attribute, value in parser.links:
+              parsed = urlsplit(value)
+              if parsed.scheme or value.startswith("//"):
+                  continue
+              if value.startswith("#"):
+                  target = value[1:]
+                  if target and target not in parser.ids:
+                      errors.append(f"Broken in-page link: {value}")
+                  continue
+              local_path = (root / parsed.path).resolve()
+              if not local_path.is_file():
+                  errors.append(f"Missing local {attribute} on <{tag}>: {value}")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("Portfolio checks passed.")
+          PY
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Deploy site
+        id: deployment
+        uses: actions/deploy-pages@v4
