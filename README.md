@@ -24,7 +24,7 @@ After the first successful deployment, the public URL is:
 
 `https://benji2500.github.io/New-portfolio/`
 
-If GitHub Pages has not been enabled for this repository yet, open **Settings → Pages** and select **GitHub Actions** as the build and deployment source. The workflow uses the official GitHub Pages actions and does not need a third-party hosting account.
+One-time setup required: open [repository Pages settings](https://github.com/Benji2500/New-portfolio/settings/pages), choose **GitHub Actions** under **Build and deployment**, and save. The GitHub connection available to this setup cannot grant itself Pages administration permission, so this setting must be enabled by the repository owner. After that, pushes to `main` deploy automatically using the official GitHub Pages actions.
 
 ## What is checked before deployment?
 
